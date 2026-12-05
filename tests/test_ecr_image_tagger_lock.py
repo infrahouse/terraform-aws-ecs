@@ -18,11 +18,12 @@ MODULE_DIR = osp.abspath(osp.join(osp.dirname(__file__), ".."))
 LOCK_FILE = osp.join(MODULE_DIR, "assets", "ecr_image_tagger", "requirements.txt")
 TAGGER_TF = osp.join(MODULE_DIR, "ecr_image_tagger.tf")
 
-# Renovate's pip-compile manager re-runs the command from the lock's header,
-# and refuses options outside its allowlist (--python-platform among them).
+# Renovate's pip-compile manager re-runs the command from the lock's header. It refuses
+# options outside its allowlist (--python-platform among them), takes an option's value
+# only after "=", and knows --output-file but not -o.
 LOCK_COMMAND = (
     "uv pip compile requirements.in"
-    " --python-version 3.12 --generate-hashes -o requirements.txt"
+    " --python-version=3.12 --generate-hashes --output-file=requirements.txt"
 )
 
 FAKE_HASH = "--hash=sha256:" + "0" * 64
@@ -337,11 +338,13 @@ def test_empty_lock_fails() -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        LOCK_COMMAND + " --python-platform x86_64-manylinux_2_28",
-        "uv pip compile requirements.in --generate-hashes -o requirements.txt",
-        "pip-compile requirements.in --generate-hashes -o requirements.txt",
+        LOCK_COMMAND + " --python-platform=x86_64-manylinux_2_28",
+        "uv pip compile requirements.in"
+        " --python-version 3.12 --generate-hashes -o requirements.txt",
+        "uv pip compile requirements.in --generate-hashes --output-file=requirements.txt",
+        "pip-compile requirements.in --generate-hashes --output-file=requirements.txt",
     ],
-    ids=["extra-option", "no-python-version", "other-tool"],
+    ids=["extra-option", "space-separated", "no-python-version", "other-tool"],
 )
 def test_other_command_fails(command: str) -> None:
     """
