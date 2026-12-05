@@ -32,6 +32,9 @@ Key files:
 - `cloudwatch.tf` - Log groups for ECS tasks
 - `cloudwatch_agent.tf` - Sidecar CloudWatch agent for EC2 metrics
 - `locals.tf` - Computed values and ASG sizing calculations
+- `ecr_image_tagger.tf` / `assets/ecr_image_tagger/` - Optional Lambda that tags deployed ECR images. Its Python
+  dependencies are a hashed uv lock: edit `requirements.in` and regenerate, never edit `requirements.txt` by hand
+  (see "Lambda Dependencies" in CONTRIBUTING.md)
 
 ## Development Commands
 
