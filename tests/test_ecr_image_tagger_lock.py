@@ -12,6 +12,7 @@ from textwrap import dedent
 from typing import Dict, List
 
 import pytest
+from packaging.version import InvalidVersion, Version
 
 MODULE_DIR = osp.abspath(osp.join(osp.dirname(__file__), ".."))
 LOCK_FILE = osp.join(MODULE_DIR, "assets", "ecr_image_tagger", "requirements.txt")
@@ -88,8 +89,8 @@ class RequirementsLock:
         """
         Pinned requirements, name to version.
 
-        :raises LockError: If an entry is not ``name==version`` followed by sha256 ``--hash``
-            options only, or if the lock has no entries.
+        :raises LockError: If an entry is not ``name==version``, with an exact PEP 440 version,
+            followed by sha256 ``--hash`` options only, or if the lock has no entries.
         """
         pins = {}
         for entry in self._entries():
@@ -97,6 +98,13 @@ class RequirementsLock:
             match = self.PIN.match(requirement)
             if match is None:
                 raise LockError(f"Not pinned as name==version: {entry}")
+            try:
+                Version(match.group("version"))
+            except InvalidVersion as err:
+                # A wildcard (==2026.*) is a valid specifier, yet matches many versions.
+                raise LockError(
+                    f"Not pinned to an exact PEP 440 version: {requirement}"
+                ) from err
             if not options:
                 raise LockError(f"No --hash for {requirement}")
             for option in options:
@@ -146,7 +154,7 @@ class RequirementsLock:
 
     def verify_pins(self) -> None:
         """
-        Check every requirement is ``name==version`` with at least one sha256 ``--hash``.
+        Check every requirement is ``name==version``, with an exact version and sha256 hashes.
 
         :raises LockError: On the first entry that isn't, or if the lock pins nothing.
         """
@@ -271,11 +279,20 @@ def test_lock_accepts_uv_format():
         f"certifi~=2026.10 \\\n    {FAKE_HASH}",
         f"certifi \\\n    {FAKE_HASH}",
         "certifi>=2026.10.19",
+        f"certifi==2026.* \\\n    {FAKE_HASH}",
+        f"certifi==2026.11.* \\\n    {FAKE_HASH}",
     ],
-    ids=["minimum", "compatible", "bare", "minimum-no-hash"],
+    ids=[
+        "minimum",
+        "compatible",
+        "bare",
+        "minimum-no-hash",
+        "wildcard",
+        "wildcard-minor",
+    ],
 )
 def test_unpinned_line_fails(entry):
-    """An entry that isn't ``name==version`` fails, even among pinned ones."""
+    """An entry that isn't pinned to one exact version fails, even among pinned ones."""
     lock = RequirementsLock.build(
         LOCK_COMMAND, f"requests==2.32.5 \\\n    {FAKE_HASH}", entry
     )
