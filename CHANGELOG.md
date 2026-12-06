@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [8.5.1] - 2026-12-06
+
+### Bug Fixes
+
+- Lock the tagger's Python dependencies (IH-208)
+
 ## [8.5.0] - 2026-09-14
 
 ### Features
