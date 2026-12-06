@@ -34,7 +34,7 @@ Key files:
 - `locals.tf` - Computed values and ASG sizing calculations
 - `ecr_image_tagger.tf` / `assets/ecr_image_tagger/` - Optional Lambda that tags deployed ECR images. Its Python
   dependencies are a hashed uv lock: edit `requirements.in` and regenerate, never edit `requirements.txt` by hand
-  (see "Lambda Dependencies" in CONTRIBUTING.md)
+  (see [`assets/ecr_image_tagger/README.md`](assets/ecr_image_tagger/README.md))
 
 ## Development Commands
 
