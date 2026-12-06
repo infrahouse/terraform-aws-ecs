@@ -7,8 +7,11 @@ module "ecr_image_tagger" {
   description       = "Tags deployed ECR images for lifecycle retention"
   handler           = "main.lambda_handler"
   lambda_source_dir = "${path.module}/assets/ecr_image_tagger"
-  memory_size       = 256
-  timeout           = 120
+  # Must match --python-version in the header of assets/ecr_image_tagger/requirements.txt:
+  # the lock is resolved for this Python. tests/test_ecr_image_tagger_lock.py checks it.
+  python_version = "python3.12"
+  memory_size    = 256
+  timeout        = 120
 
   environment_variables = {
     ECS_CLUSTER_NAME    = aws_ecs_cluster.ecs.name
