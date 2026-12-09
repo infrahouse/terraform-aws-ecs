@@ -53,6 +53,16 @@ resource "aws_ecs_cluster" "ecs" {
       module_version : local.module_version
     }
   )
+
+  # Create the cluster after its Container Insights log group, and destroy it before the group.
+  # While Container Insights is on, ECS writes the cluster's performance events to that group and
+  # creates the group if it is missing. Without this dependency, terraform destroy deletes the group
+  # while the cluster still runs (the cluster waits for its services to drain), ECS recreates the group
+  # outside Terraform's state, and the next apply with the same service_name fails with
+  # ResourceAlreadyExistsException.
+  depends_on = [
+    aws_cloudwatch_log_group.container_insights,
+  ]
 }
 
 resource "aws_ecs_task_definition" "ecs" {
