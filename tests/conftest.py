@@ -7,6 +7,7 @@ from textwrap import dedent
 import pytest
 from boto3 import Session
 from botocore.exceptions import ClientError
+from infrahouse_core.aws.cloudwatch_log_group import CloudWatchLogGroup
 from infrahouse_core.logging import setup_logging
 from infrahouse_core.timeout import timeout
 from requests import get
@@ -77,6 +78,58 @@ def wait_for_success(url, wait_time=300, request_timeout=10):
     raise RuntimeError(
         f"{url} didn't become healthy after {wait_time} seconds ({attempt} attempts)"
     )
+
+
+class ContainerInsightsLogGroup(CloudWatchLogGroup):
+    """
+    The log group where Container Insights writes an ECS cluster's performance events.
+
+    While Container Insights is on, ECS writes the cluster's performance events to
+    ``/aws/ecs/containerinsights/<cluster>/performance``, and creates the group if it is missing.
+
+    :param cluster_name: Name of the ECS cluster.
+    :param region: AWS region of the cluster.
+    :param session: Boto3 session for AWS API calls.
+    """
+
+    def __init__(self, cluster_name: str, region: str, session: Session) -> None:
+        super().__init__(
+            f"/aws/ecs/containerinsights/{cluster_name}/performance",
+            region=region,
+            session=session,
+        )
+
+    def assert_stays_absent(self, wait_time: int, interval: int = 10) -> None:
+        """
+        Check that the group stays deleted for ``wait_time`` seconds.
+
+        If the group shows up, delete it, so it doesn't break the next run's apply with
+        ``ResourceAlreadyExistsException``, and fail.
+
+        :param wait_time: How long to watch the group, in seconds.
+        :param interval: Seconds between checks.
+        :raises AssertionError: If the group exists at any check.
+        """
+        LOG.info(
+            "Checking that %s stays deleted for %d seconds",
+            self.log_group_name,
+            wait_time,
+        )
+        end_of_wait = time.time() + wait_time
+        while True:
+            if self.exists:
+                retention = self.retention_in_days
+                self.delete()
+                raise AssertionError(
+                    f"{self.log_group_name} exists after terraform destroy "
+                    f"(retention: {retention} days), so ECS recreated it after Terraform deleted it. "
+                    "Deleted it, so the next apply can create it."
+                )
+            if time.time() >= end_of_wait:
+                break
+            time.sleep(interval)
+
+        LOG.info("%s stayed deleted", self.log_group_name)
 
 
 def update_terraform_tf(terraform_module_dir, aws_provider_version):

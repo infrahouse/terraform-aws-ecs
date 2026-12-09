@@ -7,11 +7,16 @@ from pytest_infrahouse import terraform_apply
 
 from tests.conftest import (
     LOG,
+    ContainerInsightsLogGroup,
     wait_for_success,
     TERRAFORM_ROOT_DIR,
     update_terraform_tf,
     cleanup_dot_terraform,
 )
+
+# Container Insights writes performance events every minute. Watching the deleted group for three
+# minutes after the destroy catches a late write from the deleted cluster.
+CONTAINER_INSIGHTS_WATCH_TIME = 180
 
 
 @pytest.mark.parametrize("aws_provider_version", ["~> 6.0"], ids=["aws-6"])
@@ -134,3 +139,22 @@ def test_module(
             target_group_arn_suffix.count("/") == 2
         ), f"target_group_arn_suffix should have format 'targetgroup/name/id', got: {target_group_arn_suffix}"
         LOG.info(f"✓ target_group_arn_suffix: {target_group_arn_suffix}")
+
+        # The module creates the Container Insights log group, with the module's retention (365 days by
+        # default), before ECS can create it with its own.
+        insights_log_group = ContainerInsightsLogGroup(
+            cluster_name, aws_region, boto3_session
+        )
+        assert (
+            insights_log_group.exists
+        ), f"Log group {insights_log_group.log_group_name} not found"
+        assert insights_log_group.retention_in_days == 365, (
+            f"{insights_log_group.log_group_name} retention should be 365 days, "
+            f"got: {insights_log_group.retention_in_days}"
+        )
+        LOG.info(f"✓ Container Insights log group: {insights_log_group.log_group_name}")
+
+    if not keep_after:
+        # terraform destroy is done. If the cluster outlived its Container Insights log group, ECS
+        # recreated the group outside Terraform's state, and the next apply would fail on it.
+        insights_log_group.assert_stays_absent(CONTAINER_INSIGHTS_WATCH_TIME)
