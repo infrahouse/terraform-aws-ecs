@@ -635,8 +635,8 @@ configured `cloudwatch_log_group_retention` (365 days by default). This
 ensures ISO/SOC-compliant retention instead of the 1-day default that ECS
 would set if it created the group itself. The cluster depends on the group:
 Terraform creates the group before the cluster and destroys the cluster
-before the group, so the cluster can't recreate the group after Terraform
-deletes it.
+before the group, so ECS can't recreate the group while the cluster's
+services drain during `terraform destroy`.
 
 ```hcl
 enable_container_insights = true
