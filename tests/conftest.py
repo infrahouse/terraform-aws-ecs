@@ -1,12 +1,15 @@
 import shutil
 import time
 import logging
+from datetime import datetime, timezone
 from os import path as osp, remove
 from textwrap import dedent
+from typing import Any, Dict, Optional
 
 import pytest
 from boto3 import Session
 from botocore.exceptions import ClientError
+from infrahouse_core.aws.cloudwatch_log_group import CloudWatchLogGroup
 from infrahouse_core.logging import setup_logging
 from infrahouse_core.timeout import timeout
 from requests import get
@@ -77,6 +80,118 @@ def wait_for_success(url, wait_time=300, request_timeout=10):
     raise RuntimeError(
         f"{url} didn't become healthy after {wait_time} seconds ({attempt} attempts)"
     )
+
+
+class ContainerInsightsLogGroup(CloudWatchLogGroup):
+    """
+    The log group where Container Insights writes an ECS cluster's performance events.
+
+    While Container Insights is on, ECS writes the cluster's performance events to
+    ``/aws/ecs/containerinsights/<cluster>/performance``, and creates the group if it is missing.
+
+    :param cluster_name: Name of the ECS cluster.
+    :param region: AWS region of the cluster.
+    :param session: Boto3 session for AWS API calls.
+    """
+
+    def __init__(self, cluster_name: str, region: str, session: Session) -> None:
+        super().__init__(
+            f"/aws/ecs/containerinsights/{cluster_name}/performance",
+            region=region,
+            session=session,
+        )
+
+    def assert_stays_absent(
+        self, wait_time: int, max_wait_time: int, interval: int = 10
+    ) -> None:
+        """
+        Check that the group stays deleted for ``wait_time`` seconds.
+
+        Each time the group shows up, delete it and watch for another full ``wait_time``,
+        until it has stayed deleted that long or ``max_wait_time`` seconds have passed in all.
+        One delete isn't enough: ECS can recreate the group again, and that copy would break
+        the next run's apply with ``ResourceAlreadyExistsException``. If the group showed up
+        at all, fail with when each copy was seen and created, and its retention: that
+        measures how late ECS writes after the cluster is gone.
+
+        :param wait_time: How long the group must stay deleted, in seconds.
+        :param max_wait_time: The longest to watch in all, in seconds. It matters only when
+            the group keeps coming back.
+        :param interval: Seconds between checks.
+        :raises AssertionError: If the group exists at any check.
+        """
+        LOG.info(
+            "Checking that %s stays deleted for %d seconds",
+            self.log_group_name,
+            wait_time,
+        )
+        start = time.time()
+        end_of_watch = start + max_wait_time
+        end_of_wait = start + wait_time
+        sightings = []
+        while True:
+            group = self._describe()
+            if group is not None:
+                seen = time.time()
+                sighting = (
+                    f"seen {seen - start:.0f} s into the watch, "
+                    f"created {self._utc(group['creationTime'] / 1000)}, "
+                    f"retention: {group.get('retentionInDays')} days"
+                )
+                LOG.warning("%s: %s; deleting it", self.log_group_name, sighting)
+                sightings.append(sighting)
+                self.delete()
+                end_of_wait = seen + wait_time
+            now = time.time()
+            if now >= end_of_wait or now >= end_of_watch:
+                break
+            time.sleep(interval)
+
+        if not sightings:
+            LOG.info("%s stayed deleted", self.log_group_name)
+            return
+
+        if now >= end_of_wait:
+            outcome = (
+                f"After the last delete it stayed deleted for {wait_time} seconds."
+            )
+        else:
+            outcome = (
+                f"The watch gave up after {max_wait_time} seconds, less than {wait_time} seconds "
+                "after the last delete, so the group may come back and fail the next apply with "
+                "ResourceAlreadyExistsException."
+            )
+        raise AssertionError(
+            f"{self.log_group_name} exists after terraform destroy, so ECS recreated it after "
+            f"Terraform deleted it. The watch started at {self._utc(start)} and deleted every copy:\n"
+            + "\n".join(f"- {sighting}" for sighting in sightings)
+            + f"\n{outcome}"
+        )
+
+    def _describe(self) -> Optional[Dict[str, Any]]:
+        """
+        Describe the group in one call, so a delete between calls can't mix two copies.
+
+        :return: The group's ``describe_log_groups`` entry, or ``None`` if it doesn't exist.
+        """
+        paginator = self._client.get_paginator("describe_log_groups")
+        for page in paginator.paginate(logGroupNamePrefix=self.log_group_name):
+            for group in page.get("logGroups", []):
+                if group["logGroupName"] == self.log_group_name:
+                    return group
+        return None
+
+    @staticmethod
+    def _utc(timestamp: float) -> str:
+        """
+        Format a Unix timestamp as UTC.
+
+        :param timestamp: Seconds since the epoch.
+        :return: The time, such as ``2026-12-10 01:41:05 UTC``.
+        """
+        return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime(
+            "%Y-%m-%d %H:%M:%S UTC"
+        )
 
 
 def update_terraform_tf(terraform_module_dir, aws_provider_version):

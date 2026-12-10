@@ -293,6 +293,39 @@ aws acm describe-certificate --certificate-arn <cert-arn> \
 
 ---
 
+## Container Insights Log Group Already Exists
+
+**Symptom:** With `enable_container_insights = true`, `terraform apply` fails to create the Container Insights
+log group:
+
+```
+Error: creating CloudWatch Logs Log Group (/aws/ecs/containerinsights/<service_name>/performance): ...
+ResourceAlreadyExistsException: The specified log group already exists
+```
+
+**Cause:** A cluster with the same `service_name` was destroyed by an earlier version of this module (8.5.1 and
+older). Those versions didn't make the cluster depend on its Container Insights log group, so `terraform destroy`
+could delete the group while the cluster still ran. Container Insights then recreated the group from the cluster's
+last performance events, outside Terraform's state. The module now destroys the cluster before the group, but a
+group left behind earlier is still in the account.
+
+**Solution:** Import the leftover group; the next apply sets its retention and tags:
+
+```bash
+terraform import \
+  'module.<name>.aws_cloudwatch_log_group.container_insights[0]' \
+  '/aws/ecs/containerinsights/<service_name>/performance'
+```
+
+Or, if you don't need its events, delete it:
+
+```bash
+aws logs delete-log-group \
+  --log-group-name /aws/ecs/containerinsights/<service_name>/performance
+```
+
+---
+
 ## Debugging on EC2 Instances
 
 One of the key benefits of running ECS on EC2 (as opposed to Fargate) is the ability to SSH into instances and debug containers directly - including dead ones. This is impossible with Fargate.
