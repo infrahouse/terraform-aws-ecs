@@ -14,9 +14,11 @@ from tests.conftest import (
     cleanup_dot_terraform,
 )
 
-# Container Insights writes performance events every minute. Watching the deleted group for three
-# minutes after the destroy catches a late write from the deleted cluster.
+# Container Insights writes performance events every minute. After the destroy, the deleted group must
+# stay deleted for three minutes, to catch a late write from the deleted cluster.
 CONTAINER_INSIGHTS_WATCH_TIME = 180
+# If the group keeps coming back, the test deletes it each time; it gives up after 15 minutes in all.
+CONTAINER_INSIGHTS_MAX_WATCH_TIME = 900
 
 
 @pytest.mark.parametrize("aws_provider_version", ["~> 6.0"], ids=["aws-6"])
@@ -155,6 +157,9 @@ def test_module(
         LOG.info(f"✓ Container Insights log group: {insights_log_group.log_group_name}")
 
     if not keep_after:
-        # terraform destroy is done. If the cluster outlived its Container Insights log group, ECS
-        # recreated the group outside Terraform's state, and the next apply would fail on it.
-        insights_log_group.assert_stays_absent(CONTAINER_INSIGHTS_WATCH_TIME)
+        # terraform destroy is done. If ECS recreates the Container Insights log group outside Terraform's
+        # state, the next apply fails on it. The watch deletes every copy it sees, keeps watching until
+        # the group stays deleted, and fails this run.
+        insights_log_group.assert_stays_absent(
+            CONTAINER_INSIGHTS_WATCH_TIME, CONTAINER_INSIGHTS_MAX_WATCH_TIME
+        )
