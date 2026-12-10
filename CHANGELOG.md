@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [8.5.2] - 2026-12-10
+
+### Bug Fixes
+
+- Destroy the ECS cluster before its Container Insights log group
+
+### Documentation
+
+- Move Lambda Dependencies to the tagger's README
+- Point CLAUDE.md at the tagger's README for its dependencies
+- Say what the Container Insights destroy order prevents
+
+### Testing
+
+- Check that destroy leaves no Container Insights log group
+- Delete every recreated Container Insights group, not just the first
+
 ## [8.5.1] - 2026-12-06
 
 ### Bug Fixes
